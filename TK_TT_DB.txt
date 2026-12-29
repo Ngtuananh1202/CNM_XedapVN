@@ -1,0 +1,2 @@
+mk DB = cmn_xedapvn
+DATABASE_URL=postgresql+psycopg://postgres.rtbrxogyblkohxxmhgrk:cmn_xedapvn@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require

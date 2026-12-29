@@ -1,26 +1,21 @@
-# Environment & secrets
+# Environment & Secrets
 .env
-.env.*
-!.env.example
+backend/.env
+frontend/.env
 
-# Python / FastAPI
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
+# Python / Backend
+backend/.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
 
-# Node / React
-FE/node_modules/
-FE/dist/
-FE/build/
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
 
-# Database & logs
-DB/data/
-*.log
-
-# OS & Editor
+# OS & Logs
 .DS_Store
 Thumbs.db
-.vscode/*
-!.vscode/extensions.json
+*.log

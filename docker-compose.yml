@@ -1,57 +1,35 @@
 services:
-  db:
-    image: mysql:8.4
-    container_name: xedap_mysql
-    restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-    ports:
-      - "${MYSQL_PORT}:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-      - ./DB/init:/docker-entrypoint-initdb.d
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  be:
+  
+  backend:
     build:
-      context: ./BE
+      context: ./backend
       dockerfile: Dockerfile
-    container_name: xedap_be
+    container_name: XeDapVN_backend
     restart: unless-stopped
     env_file:
-      - .env
+      - ./backend/.env
     environment:
-      DATABASE_URL: mysql+pymysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}
+      WATCHFILES_FORCE_POLLING: "true"
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     volumes:
-      - ./BE:/app
-    depends_on:
-      db:
-        condition: service_healthy
+      - ./backend:/app
 
-  fe:
+  frontend:
     build:
-      context: ./FE
+      context: ./frontend
       dockerfile: Dockerfile
-    container_name: xedap_fe
+    container_name: XeDapVN_frontend
     restart: unless-stopped
-    environment:
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL}
-    ports:
-      - "5173:5173"
-    volumes:
-      - ./FE:/app
-      - /app/node_modules
     depends_on:
-      - be
+      - backend
+    env_file:
+      - ./frontend/.env
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
 
-volumes:
-  mysql_data:
