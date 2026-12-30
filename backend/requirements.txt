@@ -6,3 +6,4 @@ psycopg[binary]
 pydantic-settings
 python-dotenv
 PyYAML>=6.0.2
+email-validator

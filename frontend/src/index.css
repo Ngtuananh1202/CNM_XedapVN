@@ -5,3 +5,13 @@
 body {
   @apply bg-surface-container-high text-on-surface font-body;
 }
+
+@layer components {
+  .velo-input {
+    @apply w-full rounded-xl border border-outline bg-white px-4 py-3 text-sm outline-none transition;
+  }
+
+  .velo-input:focus {
+    @apply border-[#d1a500] ring-2 ring-[#f4c430]/30;
+  }
+}
