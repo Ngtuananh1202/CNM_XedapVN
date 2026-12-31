@@ -1,12 +1,22 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import useAuth from "../hooks/useAuth";
+import api from "../services/api";
 
 export default function LoginPage() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [status, setStatus] = useState({ type: "idle", message: "" });
-  const { login } = useAuth();
+  const [linkForm, setLinkForm] = useState({ password: "", showPassword: false });
+  const [oauthLink, setOauthLink] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("oauth_link") !== "1") return null;
+    return {
+      provider: params.get("provider") || "google",
+      email: params.get("email") || "",
+    };
+  });
+  const { login, setOAuthSession } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -26,6 +36,32 @@ export default function LoginPage() {
         message:
           err.response?.data?.detail ||
           "Đăng nhập thất bại. Vui lòng kiểm tra kết nối.",
+      });
+    }
+  }
+
+  function startOAuth(provider) {
+    const baseUrl = api.defaults.baseURL || "http://localhost:8000/api/v1";
+    window.location.assign(`${baseUrl}/auth/oauth/${provider}/login`);
+  }
+
+  async function confirmOAuthLink(event) {
+    event.preventDefault();
+    if (!oauthLink) return;
+    setStatus({ type: "loading", message: "Đang xác nhận liên kết..." });
+    try {
+      const res = await api.post("/auth/oauth/link", {
+        provider: oauthLink.provider,
+        email: oauthLink.email,
+        password: linkForm.password,
+      });
+      setOAuthSession(res.data.access_token, res.data.user);
+      setOauthLink(null);
+      navigate("/account", { replace: true });
+    } catch (err) {
+      setStatus({
+        type: "error",
+        message: err.response?.data?.detail || "Không thể liên kết tài khoản.",
       });
     }
   }
@@ -114,13 +150,63 @@ export default function LoginPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <button type="button" onClick={() => setStatus({ type: "idle", message: "Đăng nhập Google sẽ được tích hợp ở UC-06." })} className="rounded-xl border border-outline px-4 py-3 text-sm font-bold hover:bg-surface-container-high">
+                <button type="button" onClick={() => startOAuth("google")} className="rounded-xl border border-outline px-4 py-3 text-sm font-bold hover:bg-surface-container-high">
                   Google
                 </button>
-                <button type="button" onClick={() => setStatus({ type: "idle", message: "Đăng nhập Facebook sẽ được tích hợp ở UC-06." })} className="rounded-xl border border-outline px-4 py-3 text-sm font-bold hover:bg-surface-container-high">
+                <button type="button" onClick={() => startOAuth("facebook")} className="rounded-xl border border-outline px-4 py-3 text-sm font-bold hover:bg-surface-container-high">
                   Facebook
                 </button>
               </div>
+
+              {oauthLink && (
+                <form
+                  onSubmit={confirmOAuthLink}
+                  className="mt-6 rounded-2xl border border-[#e7b51d]/40 bg-[#fff9df] p-5"
+                >
+                  <p className="text-sm font-black">Xác nhận liên kết tài khoản</p>
+                  <p className="mt-1 text-xs text-on-surface-variant">
+                    Email <strong>{oauthLink.email}</strong> đã được sử dụng bởi tài khoản thường.
+                    Nhập mật khẩu để liên kết với {oauthLink.provider === "google" ? "Google" : "Facebook"}.
+                  </p>
+                  <label className="mt-4 block">
+                    <span className="mb-2 block text-sm font-bold">Mật khẩu tài khoản</span>
+                    <div className="relative">
+                      <input
+                        type={linkForm.showPassword ? "text" : "password"}
+                        value={linkForm.password}
+                        onChange={(event) =>
+                          setLinkForm((current) => ({
+                            ...current,
+                            password: event.target.value,
+                          }))
+                        }
+                        placeholder="Nhập mật khẩu hiện tại"
+                        className="velo-input pr-14"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLinkForm((current) => ({
+                            ...current,
+                            showPassword: !current.showPassword,
+                          }))
+                        }
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold"
+                      >
+                        {linkForm.showPassword ? "Ẩn" : "Hiện"}
+                      </button>
+                    </div>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={status.type === "loading"}
+                    className="mt-4 w-full rounded-xl bg-[#f4c430] px-4 py-3 text-sm font-black text-[#3b3009] disabled:opacity-50"
+                  >
+                    Liên kết ngay
+                  </button>
+                </form>
+              )}
 
               {status.message && (
                 <p className={`mt-5 rounded-xl px-4 py-3 text-sm font-bold ${status.type === "error" ? "bg-error-container text-on-error-container" : "bg-surface-container-high text-on-surface"}`}>

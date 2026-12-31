@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     MAILTRAP_PASSWORD: str = ""
     MAILTRAP_FROM_EMAIL: str = "noreply@veloyellow.local"
     MAILTRAP_FROM_NAME: str = "VeloYellow"
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
+    FACEBOOK_CLIENT_ID: str = ""
+    FACEBOOK_CLIENT_SECRET: str = ""
+    FACEBOOK_REDIRECT_URI: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE) if ENV_FILE.exists() else ".env",

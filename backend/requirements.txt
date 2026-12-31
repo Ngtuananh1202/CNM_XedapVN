@@ -8,3 +8,4 @@ python-dotenv
 PyYAML>=6.0.2
 email-validator
 PyJWT>=2.10,<3
+httpx

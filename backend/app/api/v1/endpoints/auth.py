@@ -4,17 +4,42 @@ import hmac
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import httpx
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token, get_current_user, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from app.models.oauth_account import OAuthAccount
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RegisterRequest, ResendVerificationRequest
+from app.schemas.auth import (
+    LoginRequest,
+    OAuthExchangeRequest,
+    OAuthLinkRequest,
+    RegisterRequest,
+    ResendVerificationRequest,
+)
 from app.services.mail_service import send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -57,19 +82,26 @@ def verify_pending_token(token: str) -> dict:
         raise HTTPException(status_code=400, detail="Liên kết xác thực không hợp lệ")
 
     body, sig_b64 = parts
-    expected_sig = hmac.new(_signing_key(), body.encode("ascii"), hashlib.sha256).digest()
+    expected_sig = hmac.new(
+        _signing_key(), body.encode("ascii"), hashlib.sha256
+    ).digest()
 
     try:
         actual_sig = _b64url_decode(sig_b64)
         payload = json.loads(_b64url_decode(body).decode("utf-8"))
     except Exception as exc:
-        raise HTTPException(status_code=400, detail="Liên kết xác thực không hợp lệ") from exc
+        raise HTTPException(
+            status_code=400, detail="Liên kết xác thực không hợp lệ"
+        ) from exc
 
     if not hmac.compare_digest(expected_sig, actual_sig):
         raise HTTPException(status_code=400, detail="Liên kết xác thực không hợp lệ")
 
     exp = payload.get("exp")
-    if not isinstance(exp, (int, float)) or datetime.now(timezone.utc).timestamp() >= exp:
+    if (
+        not isinstance(exp, (int, float))
+        or datetime.now(timezone.utc).timestamp() >= exp
+    ):
         raise HTTPException(status_code=400, detail="Liên kết xác thực đã hết hạn")
 
     for field in ("full_name", "email", "password_hash"):
@@ -101,6 +133,26 @@ def _send_registration_email(full_name: str, email: str, password: str) -> None:
             status_code=502,
             detail=f"Không thể gửi email xác thực. Vui lòng thử lại. ({type(exc).__name__})",
         ) from exc
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+
+
+@router.patch("/me")
+def update_me(
+    payload: UpdateProfileRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    clean_name = payload.full_name.strip()
+    if len(clean_name) < 2:
+        raise HTTPException(status_code=400, detail="Họ tên phải có ít nhất 2 ký tự")
+
+    current_user.full_name = clean_name
+    db.commit()
+    db.refresh(current_user)
+    return _user_payload(current_user)
 
 
 @router.post("/register", status_code=status.HTTP_202_ACCEPTED)
@@ -145,7 +197,9 @@ def verify_email(token: str = Query(..., min_length=20), db: Session = Depends(g
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Email đã được đăng ký trước đó") from exc
+        raise HTTPException(
+            status_code=409, detail="Email đã được đăng ký trước đó"
+        ) from exc
 
     return {
         "message": "Xác minh thành công. Tài khoản đã được tạo.",
@@ -155,11 +209,15 @@ def verify_email(token: str = Query(..., min_length=20), db: Session = Depends(g
 
 
 @router.post("/resend-verification")
-def resend_verification(payload: ResendVerificationRequest, db: Session = Depends(get_db)):
+def resend_verification(
+    payload: ResendVerificationRequest, db: Session = Depends(get_db)
+):
     email = str(payload.email).strip().lower()
     existing = db.scalar(select(User).where(User.email == email))
     if existing:
-        raise HTTPException(status_code=409, detail="Tài khoản đã tồn tại và không cần xác minh lại")
+        raise HTTPException(
+            status_code=409, detail="Tài khoản đã tồn tại và không cần xác minh lại"
+        )
 
     _send_registration_email(payload.full_name, email, payload.password)
     return {
@@ -207,5 +265,472 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/logout")
-def logout(current_user: User = Depends(get_current_user)):
+def logout(response: Response, current_user: User = Depends(get_current_user)):
+    response.delete_cookie("oauth_session")
     return {"message": "Đăng xuất thành công"}
+
+
+@router.get("/me")
+def get_me(current_user: User = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "full_name": current_user.full_name,
+        "email": current_user.email,
+        "role": current_user.role,
+        "is_verified": current_user.is_verified,
+    }
+
+
+def _check_provider(provider: str) -> str:
+    provider = provider.lower()
+    if provider not in ("google", "facebook"):
+        raise HTTPException(
+            status_code=404, detail="Nhà cung cấp OAuth không được hỗ trợ"
+        )
+    return provider
+
+
+def _sign_oauth_payload(payload: dict, ttl_minutes: int = 10) -> str:
+    data = dict(payload)
+    data["exp"] = (
+        datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
+    ).timestamp()
+    data["jti"] = secrets.token_hex(16)
+    return sign_pending_token(data)
+
+
+def _verify_oauth_payload(token: str, expected_type: str) -> dict:
+    parts = token.split(".")
+    if len(parts) != 2:
+        raise HTTPException(status_code=400, detail="OAuth token không hợp lệ")
+
+    body, sig_b64 = parts
+    expected_sig = hmac.new(
+        _signing_key(), body.encode("ascii"), hashlib.sha256
+    ).digest()
+    try:
+        actual_sig = _b64url_decode(sig_b64)
+        payload = json.loads(_b64url_decode(body).decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="OAuth token không hợp lệ") from exc
+
+    if not hmac.compare_digest(expected_sig, actual_sig):
+        raise HTTPException(status_code=400, detail="OAuth token không hợp lệ")
+    if payload.get("typ") != expected_type:
+        raise HTTPException(status_code=400, detail="OAuth token không đúng loại")
+    exp = payload.get("exp")
+    if (
+        not isinstance(exp, (int, float))
+        or datetime.now(timezone.utc).timestamp() >= exp
+    ):
+        raise HTTPException(status_code=400, detail="OAuth token đã hết hạn")
+    return payload
+
+
+def _oauth_redirect_uri(provider: str, request: Request) -> str:
+    configured = getattr(settings, f"{provider.upper()}_REDIRECT_URI", "")
+    if configured:
+        return configured
+    return str(request.url_for("oauth_callback", provider=provider))
+
+
+@router.get("/oauth/{provider}/login")
+def oauth_login(provider: str, request: Request):
+    provider = _check_provider(provider)
+    redirect_uri = _oauth_redirect_uri(provider, request)
+    state = _sign_oauth_payload({"typ": "oauth_state", "provider": provider})
+
+    if provider == "google":
+        if not settings.GOOGLE_CLIENT_ID:
+            raise HTTPException(status_code=503, detail="Chưa cấu hình Google OAuth")
+        params = {
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        }
+        return RedirectResponse(
+            f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+        )
+
+    if not settings.FACEBOOK_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Chưa cấu hình Facebook OAuth")
+    params = {
+        "client_id": settings.FACEBOOK_CLIENT_ID,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "public_profile,email",
+        "state": state,
+    }
+    return RedirectResponse(
+        f"https://www.facebook.com/v20.0/dialog/oauth?{urlencode(params)}"
+    )
+
+
+def _exchange_google(code: str, redirect_uri: str) -> dict:
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        raise HTTPException(status_code=503, detail="Chưa cấu hình Google OAuth")
+    with httpx.Client(timeout=15) as client:
+        token_res = client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_res.status_code != 200:
+            raise HTTPException(status_code=400, detail="Không thể xác thực mã Google")
+        access_token = token_res.json().get("access_token")
+        profile_res = client.get(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    if profile_res.status_code != 200:
+        raise HTTPException(
+            status_code=400, detail="Không thể lấy thông tin tài khoản Google"
+        )
+    profile = profile_res.json()
+    if not profile.get("email") or profile.get("email_verified") is False:
+        raise HTTPException(
+            status_code=400, detail="Tài khoản Google chưa có email đã xác thực"
+        )
+    return {
+        "provider_user_id": str(profile["sub"]),
+        "email": str(profile["email"]).strip().lower(),
+        "name": str(profile.get("name") or profile["email"].split("@")[0]),
+    }
+
+
+def _exchange_facebook(code: str, redirect_uri: str) -> dict:
+    if not settings.FACEBOOK_CLIENT_ID or not settings.FACEBOOK_CLIENT_SECRET:
+        raise HTTPException(status_code=503, detail="Chưa cấu hình Facebook OAuth")
+    with httpx.Client(timeout=15) as client:
+        token_res = client.get(
+            "https://graph.facebook.com/v20.0/oauth/access_token",
+            params={
+                "client_id": settings.FACEBOOK_CLIENT_ID,
+                "client_secret": settings.FACEBOOK_CLIENT_SECRET,
+                "redirect_uri": redirect_uri,
+                "code": code,
+            },
+        )
+        if token_res.status_code != 200:
+            raise HTTPException(
+                status_code=400, detail="Không thể xác thực mã Facebook"
+            )
+        access_token = token_res.json().get("access_token")
+        profile_res = client.get(
+            "https://graph.facebook.com/me",
+            params={"fields": "id,name,email", "access_token": access_token},
+        )
+    if profile_res.status_code != 200:
+        raise HTTPException(
+            status_code=400, detail="Không thể lấy thông tin tài khoản Facebook"
+        )
+    profile = profile_res.json()
+    if not profile.get("email"):
+        raise HTTPException(
+            status_code=400, detail="Tài khoản Facebook không chia sẻ email"
+        )
+    return {
+        "provider_user_id": str(profile["id"]),
+        "email": str(profile["email"]).strip().lower(),
+        "name": str(profile.get("name") or profile["email"].split("@")[0]),
+    }
+
+
+def _complete_oauth(provider: str, profile: dict, db: Session) -> dict:
+    email = profile["email"]
+    provider_user_id = profile["provider_user_id"]
+    now = datetime.now(timezone.utc)
+
+    oauth = db.scalar(
+        select(OAuthAccount).where(
+            OAuthAccount.provider == provider,
+            OAuthAccount.provider_user_id == provider_user_id,
+        )
+    )
+    if oauth:
+        user = db.get(User, oauth.user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
+        if user.account_status == "LOCKED":
+            raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
+
+        provider_name = (profile.get("name") or "").strip()
+        if provider_name and user.full_name != provider_name:
+            user.full_name = provider_name
+
+        if not user.is_verified:
+            user.is_verified = True
+            user.verified_at = now
+            user.email_verified_at = now
+        user.last_login_at = now
+        db.commit()
+        return {"access_token": create_access_token(user), "user": _user_payload(user)}
+
+    user = db.scalar(select(User).where(User.email == email))
+    if user:
+        if user.account_status == "LOCKED":
+            raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
+
+        # Chỉ tự động liên kết khi provider xác nhận email (Google đã kiểm tra email_verified ở _exchange_google)
+        if provider != "google":
+            link_token = _sign_oauth_payload(
+                {
+                    "typ": "oauth_link",
+                    "provider": provider,
+                    "provider_user_id": provider_user_id,
+                    "email": email,
+                }
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "REQUIRE_PASSWORD_LINK",
+                    "message": "Email đã tồn tại. Nhập mật khẩu tài khoản để xác nhận liên kết.",
+                    "email": email,
+                    "provider": provider,
+                    "link_token": link_token,
+                },
+            )
+
+        existing_link = db.scalar(
+            select(OAuthAccount).where(
+                OAuthAccount.provider == provider,
+                OAuthAccount.user_id == user.id,
+            )
+        )
+        if existing_link and existing_link.provider_user_id != provider_user_id:
+            raise HTTPException(
+                status_code=409,
+                detail="Tài khoản này đã liên kết với một tài khoản Google khác",
+            )
+
+        if not existing_link:
+            db.add(
+                OAuthAccount(
+                    user_id=user.id,
+                    provider=provider,
+                    provider_user_id=provider_user_id,
+                    provider_email=email,
+                )
+            )
+        if not user.is_verified:
+            user.is_verified = True
+            user.verified_at = now
+            user.email_verified_at = now
+        user.last_login_at = now
+
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Tài khoản xã hội này đã được liên kết với tài khoản khác",
+            ) from exc
+
+        return {"access_token": create_access_token(user), "user": _user_payload(user)}
+
+    new_user = User(
+        user_code=f"USR{secrets.token_hex(6).upper()}",
+        full_name=profile["name"],
+        email=email,
+        password_hash=None,
+        account_status="ACTIVE",
+        is_verified=True,
+        verified_at=now,
+        email_verified_at=now,
+        last_login_at=now,
+    )
+    db.add(new_user)
+    db.flush()
+    db.add(
+        OAuthAccount(
+            user_id=new_user.id,
+            provider=provider,
+            provider_user_id=provider_user_id,
+            provider_email=email,
+        )
+    )
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Tài khoản xã hội này đã được liên kết với tài khoản khác",
+        ) from exc
+
+    return {
+        "access_token": create_access_token(new_user),
+        "user": _user_payload(new_user),
+    }
+
+
+def _user_payload(user: User) -> dict:
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "is_verified": user.is_verified,
+    }
+
+
+@router.post("/oauth/{provider}/exchange")
+def oauth_exchange(
+    provider: str,
+    payload: OAuthExchangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    provider = _check_provider(provider)
+    redirect_uri = payload.redirect_uri or _oauth_redirect_uri(provider, request)
+    profile = (
+        _exchange_google(payload.code, redirect_uri)
+        if provider == "google"
+        else _exchange_facebook(payload.code, redirect_uri)
+    )
+    result = _complete_oauth(provider, profile, db)
+    return {
+        "access_token": result["access_token"],
+        "token_type": "bearer",
+        "user": result["user"],
+    }
+
+
+@router.get("/oauth/{provider}/callback", name="oauth_callback")
+def oauth_callback(
+    provider: str,
+    request: Request,
+    response: Response,
+    code: str = Query(...),
+    state: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    provider = _check_provider(provider)
+    state_data = _verify_oauth_payload(state, "oauth_state")
+    if state_data.get("provider") != provider:
+        raise HTTPException(status_code=400, detail="OAuth state không hợp lệ")
+
+    redirect_uri = _oauth_redirect_uri(provider, request)
+    profile = (
+        _exchange_google(code, redirect_uri)
+        if provider == "google"
+        else _exchange_facebook(code, redirect_uri)
+    )
+    try:
+        result = _complete_oauth(provider, profile, db)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if exc.status_code == 409 and detail.get("code") == "REQUIRE_PASSWORD_LINK":
+            link_token = detail.get("link_token")
+            email = detail.get("email")
+            if isinstance(link_token, str) and isinstance(email, str):
+                redirect = RedirectResponse(
+                    url=f"{settings.FRONTEND_URL.rstrip('/')}/login?"
+                    + urlencode(
+                        {
+                            "oauth_link": "1",
+                            "provider": provider,
+                            "email": email,
+                        }
+                    ),
+                    status_code=302,
+                )
+                redirect.set_cookie(
+                    "oauth_link_token",
+                    link_token,
+                    httponly=True,
+                    samesite="lax",
+                    max_age=600,
+                    secure=not settings.DEBUG,
+                )
+                return redirect
+        raise
+
+    query = urlencode({"oauth_token": result["access_token"]})
+    redirect = RedirectResponse(
+        url=f"{settings.FRONTEND_URL.rstrip('/')}/account?{query}",
+        status_code=302,
+    )
+    redirect.set_cookie(
+        "oauth_session",
+        result["access_token"],
+        httponly=True,
+        samesite="lax",
+        max_age=settings.JWT_EXPIRE_MINUTES * 60,
+        secure=not settings.DEBUG,
+    )
+    return redirect
+
+
+@router.post("/oauth/link")
+def oauth_link(
+    payload: OAuthLinkRequest,
+    oauth_link_token: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+):
+    provider = _check_provider(payload.provider)
+    token = payload.link_token or oauth_link_token
+    if not token:
+        raise HTTPException(
+            status_code=400, detail="Phiên liên kết OAuth đã hết hạn hoặc không hợp lệ"
+        )
+
+    data = _verify_oauth_payload(token, "oauth_link")
+    email = str(payload.email).strip().lower()
+    if data.get("provider") != provider or data.get("email") != email:
+        raise HTTPException(status_code=400, detail="Thông tin liên kết không khớp")
+
+    user = db.scalar(select(User).where(User.email == email))
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Mật khẩu không đúng")
+    if user.account_status == "LOCKED":
+        raise HTTPException(status_code=403, detail="Tài khoản của bạn đã bị khóa")
+
+    provider_user_id = str(data["provider_user_id"])
+    existing = db.scalar(
+        select(OAuthAccount).where(
+            OAuthAccount.provider == provider,
+            OAuthAccount.provider_user_id == provider_user_id,
+        )
+    )
+    if existing and existing.user_id != user.id:
+        raise HTTPException(
+            status_code=409,
+            detail="Tài khoản xã hội này đã được liên kết với tài khoản khác",
+        )
+    if not existing:
+        db.add(
+            OAuthAccount(
+                user_id=user.id,
+                provider=provider,
+                provider_user_id=provider_user_id,
+                provider_email=email,
+            )
+        )
+
+    now = datetime.now(timezone.utc)
+    user.is_verified = True
+    user.verified_at = user.verified_at or now
+    user.email_verified_at = user.email_verified_at or now
+    user.last_login_at = now
+    db.commit()
+
+    return {
+        "access_token": create_access_token(user),
+        "token_type": "bearer",
+        "user": _user_payload(user),
+        "message": f"Đã liên kết tài khoản {provider.title()} thành công",
+    }

@@ -1,9 +1,49 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import api from "./services/api";
 import ProtectedRoute from "./components/ProtectedRoute";
 import LoginPage from "./pages/LoginPage";
 import useAuth from "./hooks/useAuth";
+
+function OAuthTokenSync() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { setOAuthSession, logout } = useAuth();
+  const processedTokenRef = useRef(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const oauthToken = params.get("oauth_token");
+    if (!oauthToken || processedTokenRef.current === oauthToken) return;
+    processedTokenRef.current = oauthToken;
+
+    // Xóa sạch phiên cũ ngay lập tức để tránh hiển thị nhầm tài khoản trước đó
+    localStorage.removeItem("veloyellow_auth");
+    delete api.defaults.headers.common.Authorization;
+
+    api
+      .get("/auth/me", {
+        headers: { Authorization: `Bearer ${oauthToken}` },
+      })
+      .then((res) => {
+        setOAuthSession(oauthToken, res.data);
+        navigate(location.pathname || "/account", { replace: true });
+      })
+      .catch(async () => {
+        processedTokenRef.current = null;
+        if (typeof logout === "function") await logout();
+        navigate("/login", { replace: true });
+      });
+  }, [location.pathname, location.search, logout, navigate, setOAuthSession]);
+
+  return null;
+}
 
 export function RegisterPage() {
   const [form, setForm] = useState({ fullName: "", email: "", password: "" });
@@ -330,11 +370,46 @@ export function RegisterPage() {
 }
 
 function AccountPage() {
-  const { auth, logout } = useAuth();
+  const { auth, logout, setOAuthSession } = useAuth();
   const navigate = useNavigate();
+  const user = auth?.user;
+
+  const [fullName, setFullName] = useState(user?.full_name || "");
+  const [status, setStatus] = useState({ type: "idle", message: "" });
+
+  useEffect(() => {
+    setFullName(user?.full_name || "");
+  }, [user?.full_name]);
+
+  async function handleUpdateName(event) {
+    event.preventDefault();
+    const trimmed = fullName.trim();
+    if (trimmed.length < 2) {
+      setStatus({ type: "error", message: "Họ tên cần ít nhất 2 ký tự." });
+      return;
+    }
+
+    setStatus({ type: "loading", message: "Đang cập nhật tên..." });
+    try {
+      const res = await api.patch("/auth/me", { full_name: trimmed });
+      setOAuthSession(auth?.accessToken || null, res.data);
+      setStatus({
+        type: "success",
+        message: "Đã cập nhật tên hiển thị thành công.",
+      });
+    } catch (err) {
+      setStatus({
+        type: "error",
+        message:
+          err.response?.data?.detail || "Không thể cập nhật tên hiển thị.",
+      });
+    }
+  }
 
   async function handleLogout() {
-    await logout();
+    if (typeof logout === "function") {
+      await logout();
+    }
     navigate("/login", { replace: true });
   }
 
@@ -342,8 +417,46 @@ function AccountPage() {
     <main className="min-h-screen bg-[#f4f3ed] px-4 py-10 text-on-surface">
       <div className="mx-auto max-w-2xl rounded-[28px] border border-outline bg-white p-8 shadow-lg">
         <p className="text-sm font-bold text-[#a77b00]">KHU VỰC TÀI KHOẢN</p>
-        <h1 className="mt-2 text-3xl font-black">{auth?.user?.full_name}</h1>
-        <p className="mt-2 text-on-surface-variant">{auth?.user?.email}</p>
+        <h1 className="mt-2 text-3xl font-black">{user?.full_name}</h1>
+        <p className="mt-2 text-on-surface-variant">{user?.email}</p>
+
+        <form onSubmit={handleUpdateName} className="mt-6 space-y-3">
+          <label className="block">
+            <span className="mb-2 block text-sm font-bold">Tên hiển thị</span>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Nhập họ và tên của bạn"
+                className="velo-input flex-1"
+                required
+              />
+              <button
+                type="submit"
+                disabled={status.type === "loading"}
+                className="rounded-xl bg-[#f4c430] px-5 py-3 font-black text-[#3b3009] transition hover:bg-[#e6b91f] disabled:opacity-50"
+              >
+                {status.type === "loading" ? "Đang lưu..." : "Lưu tên"}
+              </button>
+            </div>
+          </label>
+
+          {status.message && (
+            <p
+              className={`rounded-xl px-4 py-2.5 text-sm font-bold ${
+                status.type === "error"
+                  ? "bg-error-container text-on-error-container"
+                  : status.type === "success"
+                    ? "bg-success-container text-on-success-container"
+                    : "bg-surface-container-high text-on-surface"
+              }`}
+            >
+              {status.message}
+            </p>
+          )}
+        </form>
+
         <button
           type="button"
           onClick={handleLogout}
@@ -358,19 +471,22 @@ function AccountPage() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route
-        path="/account"
-        element={
-          <ProtectedRoute>
-            <AccountPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/" element={<Navigate to="/register" replace />} />
-      <Route path="*" element={<Navigate to="/register" replace />} />
-    </Routes>
+    <>
+      <OAuthTokenSync />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route
+          path="/account"
+          element={
+            <ProtectedRoute>
+              <AccountPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/" element={<Navigate to="/register" replace />} />
+        <Route path="*" element={<Navigate to="/register" replace />} />
+      </Routes>
+    </>
   );
 }

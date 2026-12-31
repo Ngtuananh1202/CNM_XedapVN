@@ -53,3 +53,15 @@ class LoginRequest(BaseModel):
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
         return str(value).strip().lower()
+
+
+class OAuthExchangeRequest(BaseModel):
+    code: str = Field(min_length=1)
+    redirect_uri: str | None = None
+
+
+class OAuthLinkRequest(BaseModel):
+    provider: str = Field(min_length=2, max_length=20)
+    email: EmailStr
+    password: str
+    link_token: str | None = None

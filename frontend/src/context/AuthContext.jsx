@@ -1,11 +1,14 @@
 import { useState } from "react";
 import api from "../services/api";
 import { AuthContext } from "./authContextStore";
+
 const STORAGE_KEY = "veloyellow_auth";
 
 function readStoredAuth() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null;
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!parsed || (!parsed.accessToken && !parsed.user)) return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -26,15 +29,22 @@ export function AuthProvider({ children }) {
     return nextAuth;
   }
 
+  function setOAuthSession(accessToken, user) {
+    const nextAuth = { accessToken, user };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextAuth));
+    api.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
+    setAuth(nextAuth);
+  }
+
   async function logout() {
     try {
-      if (auth?.accessToken) {
-        await api.post(
-          "/auth/logout",
-          {},
-          { headers: { Authorization: `Bearer ${auth.accessToken}` } },
-        );
-      }
+      await api.post(
+        "/auth/logout",
+        {},
+        auth?.accessToken
+          ? { headers: { Authorization: `Bearer ${auth.accessToken}` } }
+          : {},
+      );
     } finally {
       localStorage.removeItem(STORAGE_KEY);
       delete api.defaults.headers.common.Authorization;
@@ -44,11 +54,11 @@ export function AuthProvider({ children }) {
 
   const value = {
     auth,
-    isAuthenticated: Boolean(auth?.accessToken),
+    isAuthenticated: Boolean(auth?.accessToken || auth?.user),
     login,
     logout,
+    setOAuthSession,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
-

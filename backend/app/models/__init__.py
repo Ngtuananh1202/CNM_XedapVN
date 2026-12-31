@@ -6,6 +6,7 @@ from app.models.chat_message import ChatMessage
 from app.models.chat_message_product import ChatMessageProduct
 from app.models.email_log import EmailLog
 from app.models.email_verification_token import EmailVerificationToken
+from app.models.oauth_account import OAuthAccount
 from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.order_status_log import OrderStatusLog
@@ -40,6 +41,7 @@ __all__ = [
     "Payment",
     "EmailLog",
     "EmailVerificationToken",
+    "OAuthAccount",
     "ChatConversation",
     "ChatMessage",
     "ChatMessageProduct",

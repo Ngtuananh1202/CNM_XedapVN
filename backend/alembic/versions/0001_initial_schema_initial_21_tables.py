@@ -37,6 +37,7 @@ def downgrade() -> None:
     op.get_bind().exec_driver_sql(
         """
         DROP TABLE IF EXISTS
+            oauth_accounts,
             email_verification_tokens,
             chat_faqs,
             chat_message_products,
