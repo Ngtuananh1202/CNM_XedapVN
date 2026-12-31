@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     DATABASE_URL: str
     JWT_SECRET_KEY: str = ""
+    JWT_EXPIRE_MINUTES: int = 60
     CORS_ORIGINS: str = "http://localhost:5173"
     FRONTEND_URL: str = "http://localhost:5173"
     MAILTRAP_HOST: str = "sandbox.smtp.mailtrap.io"

@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import api from "./services/api";
+import ProtectedRoute from "./components/ProtectedRoute";
+import LoginPage from "./pages/LoginPage";
+import useAuth from "./hooks/useAuth";
 
-function App() {
+export function RegisterPage() {
   const [form, setForm] = useState({ fullName: "", email: "", password: "" });
   const [pendingRegistration, setPendingRegistration] = useState(null);
   const [submittedEmail, setSubmittedEmail] = useState("");
@@ -325,4 +329,48 @@ function App() {
   );
 }
 
-export default App;
+function AccountPage() {
+  const { auth, logout } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleLogout() {
+    await logout();
+    navigate("/login", { replace: true });
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f4f3ed] px-4 py-10 text-on-surface">
+      <div className="mx-auto max-w-2xl rounded-[28px] border border-outline bg-white p-8 shadow-lg">
+        <p className="text-sm font-bold text-[#a77b00]">KHU VỰC TÀI KHOẢN</p>
+        <h1 className="mt-2 text-3xl font-black">{auth?.user?.full_name}</h1>
+        <p className="mt-2 text-on-surface-variant">{auth?.user?.email}</p>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="mt-8 rounded-xl bg-[#1f2937] px-5 py-3 font-bold text-white"
+        >
+          Đăng xuất
+        </button>
+      </div>
+    </main>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route
+        path="/account"
+        element={
+          <ProtectedRoute>
+            <AccountPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/" element={<Navigate to="/register" replace />} />
+      <Route path="*" element={<Navigate to="/register" replace />} />
+    </Routes>
+  );
+}

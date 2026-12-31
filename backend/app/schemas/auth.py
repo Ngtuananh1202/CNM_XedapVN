@@ -43,3 +43,13 @@ class ResendVerificationRequest(BaseModel):
     @classmethod
     def password_rules(cls, value: str) -> str:
         return validate_password(value)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()

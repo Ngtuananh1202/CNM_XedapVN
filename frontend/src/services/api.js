@@ -8,4 +8,16 @@ const api = axios.create({
   withCredentials: true,
 });
 
+api.interceptors.request.use((config) => {
+  try {
+    const stored = JSON.parse(localStorage.getItem('veloyellow_auth'));
+    if (stored?.accessToken) {
+      config.headers.Authorization = `Bearer ${stored.accessToken}`;
+    }
+  } catch {
+    return config;
+  }
+  return config;
+});
+
 export default api;

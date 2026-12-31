@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.security import create_access_token, get_current_user, hash_password, verify_password
 from app.models.user import User
-from app.schemas.auth import RegisterRequest, ResendVerificationRequest
+from app.schemas.auth import LoginRequest, RegisterRequest, ResendVerificationRequest
 from app.services.mail_service import send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -40,17 +41,6 @@ def _signing_key() -> bytes:
                 detail="Thiếu JWT_SECRET_KEY trong cấu hình máy chủ",
             )
     return secret.encode("utf-8")
-
-
-def hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac(
-        "sha256",
-        password.encode("utf-8"),
-        salt.encode("ascii"),
-        210_000,
-    )
-    return f"pbkdf2_sha256$210000${salt}${base64.b64encode(digest).decode('ascii')}"
 
 
 def sign_pending_token(payload: dict) -> str:
@@ -177,3 +167,45 @@ def resend_verification(payload: ResendVerificationRequest, db: Session = Depend
         "email": email,
         "expires_in_minutes": TOKEN_LIFETIME_MINUTES,
     }
+
+
+@router.post("/login")
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Email hoặc mật khẩu không đúng",
+        )
+    if user.account_status == "LOCKED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản của bạn đã bị khóa",
+        )
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản chưa xác thực email",
+        )
+
+    access_token = create_access_token(user)
+    user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "full_name": user.full_name,
+            "email": user.email,
+            "role": user.role,
+            "is_verified": user.is_verified,
+        },
+    }
+
+
+@router.post("/logout")
+def logout(current_user: User = Depends(get_current_user)):
+    return {"message": "Đăng xuất thành công"}
