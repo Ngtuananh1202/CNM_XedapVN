@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Link,
   Navigate,
   Route,
   Routes,
@@ -9,7 +10,49 @@ import {
 import api from "./services/api";
 import ProtectedRoute from "./components/ProtectedRoute";
 import LoginPage from "./pages/LoginPage";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import useAuth from "./hooks/useAuth";
+
+function BrandHeader({ rightText, rightLinkText, rightLinkTo }) {
+  return (
+    <header className="border-b border-[#e5e7eb] bg-white">
+      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
+        <Link to="/login" className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1b7a3d] text-white">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <circle cx="5.5" cy="17.5" r="3.5" />
+              <circle cx="18.5" cy="17.5" r="3.5" />
+              <path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2" />
+            </svg>
+          </span>
+          <span className="text-lg font-extrabold tracking-tight text-[#111827]">
+            XedapVN
+          </span>
+        </Link>
+
+        {rightLinkText && rightLinkTo && (
+          <p className="text-sm text-[#4b5563]">
+            {rightText && <span>{rightText} </span>}
+            <Link
+              to={rightLinkTo}
+              className="font-semibold text-[#111827] hover:text-[#1b7a3d] hover:underline"
+            >
+              {rightLinkText}
+            </Link>
+          </p>
+        )}
+      </div>
+    </header>
+  );
+}
 
 function OAuthTokenSync() {
   const location = useLocation();
@@ -23,7 +66,6 @@ function OAuthTokenSync() {
     if (!oauthToken || processedTokenRef.current === oauthToken) return;
     processedTokenRef.current = oauthToken;
 
-    // Xóa sạch phiên cũ ngay lập tức để tránh hiển thị nhầm tài khoản trước đó
     localStorage.removeItem("veloyellow_auth");
     delete api.defaults.headers.common.Authorization;
 
@@ -185,187 +227,209 @@ export function RegisterPage() {
   }
 
   const countdown = `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
+  const avatarInitial = (submittedEmail || "M").charAt(0).toUpperCase();
 
   return (
-    <main className="min-h-screen bg-[#f4f3ed] px-4 py-10 text-on-surface">
-      <div className="mx-auto max-w-5xl overflow-hidden rounded-[28px] border border-[#e7b51d]/30 bg-surface shadow-[0_24px_70px_rgba(31,41,55,0.12)]">
-        <div className="grid md:grid-cols-[0.85fr_1.15fr]">
-          <section className="relative hidden overflow-hidden bg-[#f4c430] p-10 md:block">
-            <div className="absolute -left-16 -top-16 h-56 w-56 rounded-full border-[32px] border-white/20" />
-            <div className="relative flex h-full flex-col justify-between">
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1f2937] text-xl text-white">
-                  V
-                </span>
-                <span className="font-headline text-2xl font-black tracking-tight">
-                  VeloYellow
-                </span>
-              </div>
-              <div>
-                <p className="mb-3 text-sm font-bold uppercase tracking-[0.24em] text-[#5c4a10]">
-                  Bắt đầu hành trình
-                </p>
-                <h2 className="max-w-sm font-headline text-5xl font-black leading-[1.05]">
-                  Tạo tài khoản
-                  <br />
-                  cùng VeloYellow
-                </h2>
-              </div>
-              <p className="text-sm font-medium text-[#5c4a10]">
-                Xe đạp chất lượng • Giao hàng nhanh • Hỗ trợ tận tâm
-              </p>
-            </div>
-          </section>
+    <div className="min-h-screen bg-[#f7f8f7] text-[#111827]">
+      <BrandHeader
+        rightText="Đã có tài khoản?"
+        rightLinkText="Đăng nhập"
+        rightLinkTo="/login"
+      />
 
-          <section className="p-6 sm:p-10">
-            <div className="mx-auto max-w-md">
-              <div className="mb-8">
-                <p className="mb-2 text-sm font-bold text-[#a77b00]">
-                  TÀI KHOẢN MỚI
-                </p>
-                <h1 className="font-headline text-3xl font-black">
-                  Đăng ký tài khoản
-                </h1>
-              </div>
+      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
+        {/* Card 1: Form tạo tài khoản */}
+        <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-xs sm:p-8">
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#111827]">
+            Tạo tài khoản XedapVN
+          </h1>
+          <p className="mt-1 text-sm text-[#6b7280]">
+            Theo dõi đơn hàng, lưu sổ địa chỉ và nhận lịch sử tư vấn AI Chatbot.
+          </p>
 
-              <form onSubmit={register} className="space-y-5">
-                <label className="block">
-                  <span className="mb-2 block text-sm font-bold">Họ tên</span>
-                  <input
-                    name="fullName"
-                    value={form.fullName}
-                    onChange={updateField}
-                    placeholder="Nguyễn Văn An"
-                    className="velo-input"
-                  />
-                  {form.fullName && form.fullName.trim().length < 2 && (
-                    <span className="mt-1 block text-xs text-error">
-                      Họ tên cần ít nhất 2 ký tự
-                    </span>
-                  )}
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-bold">
-                    Thư điện tử
-                  </span>
-                  <input
-                    type="email"
-                    name="email"
-                    value={form.email}
-                    onChange={updateField}
-                    placeholder="ban@example.com"
-                    className="velo-input"
-                  />
-                  {form.email && !emailValid && (
-                    <span className="mt-1 block text-xs text-error">
-                      Địa chỉ email chưa hợp lệ
-                    </span>
-                  )}
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-bold">Mật khẩu</span>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      name="password"
-                      value={form.password}
-                      onChange={updateField}
-                      placeholder="Tối thiểu 8 ký tự"
-                      className="velo-input pr-14"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((visible) => !visible)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-on-surface-variant"
-                    >
-                      {showPassword ? "Ẩn" : "Hiện"}
-                    </button>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                    {[
-                      [passwordChecks.length, "8+ ký tự"],
-                      [passwordChecks.uppercase, "Chữ hoa"],
-                      [passwordChecks.number, "Có số"],
-                    ].map(([valid, label]) => (
-                      <span
-                        key={label}
-                        className={
-                          valid
-                            ? "text-success font-bold"
-                            : "text-on-surface-variant"
-                        }
-                      >
-                        {valid ? "✓" : "○"} {label}
-                      </span>
-                    ))}
-                  </div>
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={!formValid || status.type === "loading"}
-                  className="w-full rounded-xl bg-[#f4c430] px-5 py-3.5 font-black text-[#3b3009] transition hover:bg-[#e6b91f] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Tạo tài khoản
-                </button>
-              </form>
-
-              {submittedEmail && (
-                <div className="mt-6 rounded-2xl border border-[#e7b51d]/40 bg-[#fff9df] p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-black">
-                        Trạng thái xác minh tài khoản
-                      </p>
-                      <p className="mt-1 text-xs text-on-surface-variant">
-                        {isVerified
-                          ? `Tài khoản ${submittedEmail} đã được tạo.`
-                          : `Liên kết hiệu lực trong ${countdown || "15:00"}`}
-                      </p>
-                    </div>
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-bold ${
-                        isVerified
-                          ? "bg-success-container text-on-success-container"
-                          : "bg-warning-container text-on-warning-container"
-                      }`}
-                    >
-                      {isVerified ? "Đã tạo" : "Chờ xác minh"}
-                    </span>
-                  </div>
-                  {!isVerified && pendingRegistration && (
-                    <button
-                      type="button"
-                      onClick={resendVerification}
-                      disabled={status.type === "loading"}
-                      className="mt-4 w-full rounded-lg border border-[#d0a91f] px-3 py-2 text-sm font-bold hover:bg-white disabled:opacity-50"
-                    >
-                      Gửi lại thư xác nhận
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {status.message && (
-                <p
-                  className={`mt-5 rounded-xl px-4 py-3 text-sm font-bold ${
-                    status.type === "error"
-                      ? "bg-error-container text-on-error-container"
-                      : status.type === "success"
-                        ? "bg-success-container text-on-success-container"
-                        : "bg-surface-container-high text-on-surface"
+          <form onSubmit={register} className="mt-6 space-y-4">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#111827]">
+                Họ và tên
+              </span>
+              <input
+                name="fullName"
+                value={form.fullName}
+                onChange={updateField}
+                placeholder="Nguyễn Minh Tuấn"
+                className="velo-input"
+              />
+              {form.fullName && (
+                <span
+                  className={`mt-1 block text-xs font-medium ${
+                    form.fullName.trim().length >= 2
+                      ? "text-[#1b7a3d]"
+                      : "text-[#dc2626]"
                   }`}
                 >
-                  {status.message}
-                </p>
+                  {form.fullName.trim().length >= 2
+                    ? "Hợp lệ"
+                    : "Họ và tên cần ít nhất 2 ký tự"}
+                </span>
               )}
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#111827]">
+                Thư điện tử
+              </span>
+              <input
+                type="email"
+                name="email"
+                value={form.email}
+                onChange={updateField}
+                placeholder="tuan.nguyen@gmail.com"
+                className={`velo-input ${
+                  form.email && !emailValid
+                    ? "!border-[#dc2626] focus:!shadow-[0_0_0_3px_rgba(220,38,38,0.12)]"
+                    : ""
+                }`}
+              />
+              {form.email && !emailValid && (
+                <span className="mt-1 block text-xs font-medium text-[#dc2626]">
+                  Định dạng thư điện tử chưa đúng
+                </span>
+              )}
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#111827]">
+                Mật khẩu
+              </span>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  value={form.password}
+                  onChange={updateField}
+                  placeholder="••••••••••"
+                  className="velo-input pr-14"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#6b7280] hover:text-[#111827]"
+                >
+                  {showPassword ? "Ẩn" : "Hiện"}
+                </button>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                <span
+                  className={
+                    passwordChecks.length
+                      ? "font-medium text-[#1b7a3d]"
+                      : "text-[#6b7280]"
+                  }
+                >
+                  {passwordChecks.length ? "✓" : "○"} Tối thiểu 8 ký tự
+                </span>
+                <span
+                  className={
+                    passwordChecks.uppercase && passwordChecks.number
+                      ? "font-medium text-[#1b7a3d]"
+                      : "text-[#6b7280]"
+                  }
+                >
+                  {passwordChecks.uppercase && passwordChecks.number
+                    ? "✓"
+                    : "○"}{" "}
+                  Có chữ hoa và số
+                </span>
+              </div>
+            </label>
+
+            <button
+              type="submit"
+              disabled={!formValid || status.type === "loading"}
+              className="mt-2 w-full rounded-lg bg-[#1b7a3d] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#145f2f] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Đăng ký và gửi mail xác nhận
+            </button>
+          </form>
+
+          {status.message && (
+            <div
+              className={`mt-4 rounded-xl px-4 py-3 text-sm font-medium ${
+                status.type === "error"
+                  ? "border border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]"
+                  : status.type === "success"
+                    ? "border border-[#bbf7d0] bg-[#e8f5ec] text-[#166534]"
+                    : "bg-[#f3f4f6] text-[#374151]"
+              }`}
+            >
+              <p>{status.message}</p>
+              {status.type === "error" &&
+                status.message.toLowerCase().includes("đã được đăng ký") && (
+                  <Link
+                    to="/login"
+                    state={{ email: form.email.trim().toLowerCase() }}
+                    className="mt-1 inline-block font-semibold underline"
+                  >
+                    Chuyển sang đăng nhập
+                  </Link>
+                )}
             </div>
-          </section>
-        </div>
-      </div>
-    </main>
+          )}
+        </section>
+
+        {/* Card 2: Trạng thái xác thực thư điện tử */}
+        <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-xs sm:p-8">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e8f5ec] text-base font-bold text-[#1b7a3d]">
+            {avatarInitial}
+          </div>
+
+          <h2 className="mt-4 text-xl font-extrabold text-[#111827]">
+            Trạng thái xác thực thư điện tử
+          </h2>
+          <p className="mt-1 text-sm text-[#6b7280]">
+            Sau khi gửi biểu mẫu, hệ thống tạo tài khoản ở trạng thái{" "}
+            <strong className="font-semibold text-[#111827]">
+              Chờ kích hoạt
+            </strong>{" "}
+            và gửi liên kết xác thực qua{" "}
+            <strong className="font-semibold text-[#111827]">
+              Hộp thư điện tử
+            </strong>
+            .
+          </p>
+
+          <div className="mt-4 rounded-xl border border-[#e5e7eb] bg-[#fafafa] px-4 py-3 text-xs">
+            <p className="font-semibold text-[#111827]">
+              Đã gửi tới: {submittedEmail || "Chưa có yêu cầu mới"}
+            </p>
+            <p className="mt-1 text-[#6b7280]">
+              {isVerified
+                ? "Trạng thái: Đã kích hoạt"
+                : submittedEmail
+                  ? `Hiệu lực liên kết: ${countdown || "15:00"} phút · Trạng thái: Đã gửi`
+                  : "Nhập thông tin phía trên để nhận liên kết xác thực."}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={resendVerification}
+            disabled={
+              isVerified || !pendingRegistration || status.type === "loading"
+            }
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-[#d1d5db] bg-white px-4 py-2.5 text-sm font-semibold text-[#111827] transition hover:bg-[#f9fafb] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span>↻</span>
+            <span>Gửi lại thư xác nhận</span>
+          </button>
+        </section>
+
+        <footer className="pb-4 text-center text-xs text-[#6b7280]">
+          XedapVN — Cửa hàng xe đạp và phụ tùng · Bảo mật tài khoản đa lớp
+        </footer>
+      </main>
+    </div>
   );
 }
 
@@ -414,58 +478,72 @@ function AccountPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f4f3ed] px-4 py-10 text-on-surface">
-      <div className="mx-auto max-w-2xl rounded-[28px] border border-outline bg-white p-8 shadow-lg">
-        <p className="text-sm font-bold text-[#a77b00]">KHU VỰC TÀI KHOẢN</p>
-        <h1 className="mt-2 text-3xl font-black">{user?.full_name}</h1>
-        <p className="mt-2 text-on-surface-variant">{user?.email}</p>
+    <div className="min-h-screen bg-[#f7f8f7] text-[#111827]">
+      <BrandHeader />
 
-        <form onSubmit={handleUpdateName} className="mt-6 space-y-3">
-          <label className="block">
-            <span className="mb-2 block text-sm font-bold">Tên hiển thị</span>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Nhập họ và tên của bạn"
-                className="velo-input flex-1"
-                required
-              />
-              <button
-                type="submit"
-                disabled={status.type === "loading"}
-                className="rounded-xl bg-[#f4c430] px-5 py-3 font-black text-[#3b3009] transition hover:bg-[#e6b91f] disabled:opacity-50"
+      <main className="mx-auto max-w-2xl px-4 py-10">
+        <div className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-xs sm:p-8">
+          <span className="inline-block rounded-full bg-[#e8f5ec] px-3 py-1 text-xs font-semibold text-[#1b7a3d]">
+            KHU VỰC TÀI KHOẢN
+          </span>
+          <h1 className="mt-3 text-2xl font-extrabold text-[#111827]">
+            {user?.full_name}
+          </h1>
+          <p className="mt-1 text-sm text-[#6b7280]">{user?.email}</p>
+
+          <form onSubmit={handleUpdateName} className="mt-6 space-y-3">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#111827]">
+                Tên hiển thị
+              </span>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Nhập họ và tên của bạn"
+                  className="velo-input flex-1"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={status.type === "loading"}
+                  className="rounded-lg bg-[#1b7a3d] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#145f2f] disabled:opacity-50"
+                >
+                  {status.type === "loading" ? "Đang lưu..." : "Lưu tên"}
+                </button>
+              </div>
+            </label>
+
+            {status.message && (
+              <p
+                className={`rounded-xl px-4 py-2.5 text-sm font-medium ${
+                  status.type === "error"
+                    ? "border border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]"
+                    : status.type === "success"
+                      ? "border border-[#bbf7d0] bg-[#e8f5ec] text-[#166534]"
+                      : "bg-[#f3f4f6] text-[#374151]"
+                }`}
               >
-                {status.type === "loading" ? "Đang lưu..." : "Lưu tên"}
-              </button>
-            </div>
-          </label>
+                {status.message}
+              </p>
+            )}
+          </form>
 
-          {status.message && (
-            <p
-              className={`rounded-xl px-4 py-2.5 text-sm font-bold ${
-                status.type === "error"
-                  ? "bg-error-container text-on-error-container"
-                  : status.type === "success"
-                    ? "bg-success-container text-on-success-container"
-                    : "bg-surface-container-high text-on-surface"
-              }`}
-            >
-              {status.message}
-            </p>
-          )}
-        </form>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="mt-8 rounded-lg bg-[#111827] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1f2937]"
+          >
+            Đăng xuất
+          </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="mt-8 rounded-xl bg-[#1f2937] px-5 py-3 font-bold text-white"
-        >
-          Đăng xuất
-        </button>
-      </div>
-    </main>
+        <footer className="mt-6 text-center text-xs text-[#6b7280]">
+          XedapVN — Cửa hàng xe đạp và phụ tùng · Bảo mật tài khoản đa lớp
+        </footer>
+      </main>
+    </div>
   );
 }
 
@@ -475,6 +553,7 @@ export default function App() {
       <OAuthTokenSync />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route
           path="/account"

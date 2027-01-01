@@ -7,7 +7,7 @@ ENV_FILE = BASE_DIR / ".env"
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = "VeloYellow API"
+    APP_NAME: str = "XedapVN API"
     DEBUG: bool = True
     DATABASE_URL: str
     JWT_SECRET_KEY: str = ""
@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     MAILTRAP_PORT: int = 2525
     MAILTRAP_USER: str = ""
     MAILTRAP_PASSWORD: str = ""
-    MAILTRAP_FROM_EMAIL: str = "noreply@veloyellow.local"
-    MAILTRAP_FROM_NAME: str = "VeloYellow"
+    MAILTRAP_FROM_EMAIL: str = "noreply@xedapvn.local"
+    MAILTRAP_FROM_NAME: str = "XedapVN"
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = ""

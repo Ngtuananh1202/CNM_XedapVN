@@ -2,7 +2,7 @@ import { useState } from "react";
 import api from "../services/api";
 import { AuthContext } from "./authContextStore";
 
-const STORAGE_KEY = "veloyellow_auth";
+const STORAGE_KEY = "xedapvn_auth";
 
 function readStoredAuth() {
   try {

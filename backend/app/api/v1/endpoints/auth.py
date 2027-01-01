@@ -19,7 +19,7 @@ from fastapi import (
 )
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +32,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.oauth_account import OAuthAccount
+from app.models.password_reset_otp import PasswordResetOTP
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -39,8 +40,10 @@ from app.schemas.auth import (
     OAuthLinkRequest,
     RegisterRequest,
     ResendVerificationRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
 )
-from app.services.mail_service import send_verification_email
+from app.services.mail_service import send_password_reset_otp, send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 TOKEN_LIFETIME_MINUTES = 15
@@ -268,6 +271,126 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 def logout(response: Response, current_user: User = Depends(get_current_user)):
     response.delete_cookie("oauth_session")
     return {"message": "Đăng xuất thành công"}
+
+
+PASSWORD_RESET_OTP_MINUTES = 10
+PASSWORD_RESET_MAX_ATTEMPTS = 5
+
+
+def _otp_hash(otp: str) -> str:
+    return hashlib.sha256(otp.encode("utf-8")).hexdigest()
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    email = str(payload.email).strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+
+    if user:
+        now = datetime.now(timezone.utc)
+        active_otps = db.scalars(
+            select(PasswordResetOTP).where(
+                PasswordResetOTP.user_id == user.id,
+                PasswordResetOTP.used_at.is_(None),
+            )
+        ).all()
+        for active in active_otps:
+            active.used_at = now
+
+        otp = f"{secrets.randbelow(1_000_000):06d}"
+        expires_at = now + timedelta(minutes=PASSWORD_RESET_OTP_MINUTES)
+        db.add(
+            PasswordResetOTP(
+                user_id=user.id,
+                otp_hash=_otp_hash(otp),
+                expires_at=expires_at,
+                attempts=0,
+            )
+        )
+        db.commit()
+
+        try:
+            send_password_reset_otp(email, user.full_name, otp)
+        except Exception:
+            # Không tiết lộ trạng thái tài khoản hoặc lỗi SMTP cho phía client.
+            pass
+
+    return {
+        "message": "Nếu email tồn tại trong hệ thống, mã OTP đặt lại mật khẩu đã được gửi.",
+        "expires_in_minutes": PASSWORD_RESET_OTP_MINUTES,
+    }
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(
+            status_code=400,
+            detail="Mật khẩu xác nhận không khớp",
+        )
+
+    email = str(payload.email).strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if not user:
+        raise HTTPException(
+            status_code=400,
+            detail="OTP không hợp lệ hoặc đã hết hạn",
+        )
+
+    record = db.scalar(
+        select(PasswordResetOTP)
+        .where(
+            PasswordResetOTP.user_id == user.id,
+            PasswordResetOTP.used_at.is_(None),
+        )
+        .order_by(desc(PasswordResetOTP.created_at))
+        .limit(1)
+    )
+    now = datetime.now(timezone.utc)
+
+    if (
+        not record
+        or record.expires_at <= now
+        or record.attempts >= PASSWORD_RESET_MAX_ATTEMPTS
+    ):
+        if record:
+            record.used_at = now
+            db.commit()
+        raise HTTPException(
+            status_code=400,
+            detail="OTP không hợp lệ, đã hết hạn hoặc đã đạt giới hạn thử",
+        )
+
+    if not secrets.compare_digest(record.otp_hash, _otp_hash(payload.otp)):
+        record.attempts += 1
+        if record.attempts >= PASSWORD_RESET_MAX_ATTEMPTS:
+            record.used_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=400,
+            detail="Mã OTP không đúng",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    record.used_at = now
+
+    all_unused = db.scalars(
+        select(PasswordResetOTP).where(
+            PasswordResetOTP.user_id == user.id,
+            PasswordResetOTP.used_at.is_(None),
+        )
+    ).all()
+    for unused in all_unused:
+        unused.used_at = now
+
+    db.commit()
+    return {"message": "Cập nhật mật khẩu thành công"}
 
 
 @router.get("/me")
