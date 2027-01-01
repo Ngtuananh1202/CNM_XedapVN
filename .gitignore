@@ -18,6 +18,7 @@ FE/build/
 # Database & logs
 DB/data/
 *.log
+BE/uploads/
 
 # OS & Editor
 .DS_Store
