@@ -9,6 +9,8 @@ import {
 } from "react-router-dom";
 import api from "./services/api";
 import ProtectedRoute from "./components/ProtectedRoute";
+import ChatWidget from "./components/chat/ChatWidget";
+import AssistantPage from "./pages/AssistantPage";
 import LoginPage from "./pages/LoginPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import useAuth from "./hooks/useAuth";
@@ -53,7 +55,6 @@ function BrandHeader({ rightText, rightLinkText, rightLinkTo }) {
     </header>
   );
 }
-
 function OAuthTokenSync() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -563,9 +564,11 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/assistant" element={<AssistantPage />} />
         <Route path="/" element={<Navigate to="/register" replace />} />
         <Route path="*" element={<Navigate to="/register" replace />} />
       </Routes>
+      <ChatWidget />
     </>
   );
 }

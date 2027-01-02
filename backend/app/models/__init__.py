@@ -6,6 +6,7 @@ from app.models.chat_message import ChatMessage
 from app.models.chat_message_product import ChatMessageProduct
 from app.models.email_log import EmailLog
 from app.models.email_verification_token import EmailVerificationToken
+from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.oauth_account import OAuthAccount
 from app.models.password_reset_otp import PasswordResetOTP
 from app.models.order import Order
@@ -48,4 +49,5 @@ __all__ = [
     "ChatMessage",
     "ChatMessageProduct",
     "ChatFaq",
+    "KnowledgeChunk",
 ]
