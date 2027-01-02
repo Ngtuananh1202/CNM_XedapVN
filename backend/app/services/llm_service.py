@@ -58,26 +58,51 @@ class GeminiLLMService:
 
     def generate_answer(self, *, system_instruction: str, user_prompt: str) -> str:
         client = self._get_client()
-        try:
-            from google.genai import types
+        from google.genai import types
 
-            response = client.models.generate_content(
-                model=self.model,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=0.3,
-                ),
-            )
-            text = (response.text or "").strip()
-            if not text:
-                raise LLMProviderError("LLM trả về nội dung rỗng.")
-            return text
-        except LLMServiceError:
-            raise
-        except Exception as exc:
-            logger.warning("Lỗi gọi provider LLM (%s): %s", self.model, type(exc).__name__)
-            raise LLMProviderError(f"Không thể sinh câu trả lời từ {self.model}.") from exc
+        candidate_models = [self.model]
+        if self.model == "gemini-2.5-flash":
+            candidate_models.append("gemini-3.5-flash-lite")
+
+        last_exc: Exception | None = None
+        for idx, model_name in enumerate(candidate_models):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.3,
+                    ),
+                )
+                text = (response.text or "").strip()
+                if not text:
+                    raise LLMProviderError("LLM trả về nội dung rỗng.")
+                return text
+            except LLMServiceError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+                err_msg = str(exc)
+                is_deprecated_404 = "404" in err_msg or "NOT_FOUND" in err_msg
+                if is_deprecated_404 and idx + 1 < len(candidate_models):
+                    logger.warning(
+                        "Model %s trả về 404 NOT_FOUND, tự động chuyển sang %s.",
+                        model_name,
+                        candidate_models[idx + 1],
+                    )
+                    continue
+                logger.warning(
+                    "Lỗi gọi provider LLM (%s): %s - %s",
+                    model_name,
+                    type(exc).__name__,
+                    err_msg[:200],
+                )
+                raise LLMProviderError(
+                    f"Không thể sinh câu trả lời từ {model_name}."
+                ) from exc
+
+        raise LLMProviderError(f"Không thể sinh câu trả lời từ {self.model}.") from last_exc
 
 
 def get_llm_service() -> GeminiLLMService:

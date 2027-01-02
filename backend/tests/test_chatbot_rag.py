@@ -337,3 +337,199 @@ def test_chat_api_routes_registered_and_validation():
     finally:
         app.dependency_overrides.clear()
 
+
+def test_guest_cookie_allows_own_conversation_and_blocks_other_guest(monkeypatch):
+    guest_a = generate_guest_session_id()
+    guest_b = generate_guest_session_id()
+    conv = ChatConversation(
+        id=1,
+        user_id=None,
+        guest_session_id=guest_a,
+        status="OPEN",
+        created_at=datetime.now(UTC),
+    )
+
+    monkeypatch.setattr(
+        "app.services.chat_service._knowledge_chunks_table_exists",
+        lambda db: False,
+    )
+    monkeypatch.setattr(
+        "app.services.chat_service.build_conversation_summary",
+        lambda db, c: chat_service.ConversationSummaryOut(
+            id=c.id,
+            guest_session_id=c.guest_session_id,
+            user_id=c.user_id,
+            title="Chính sách bảo hành",
+            subtitle=None,
+            rider_height_cm=c.rider_height_cm,
+            budget_min=c.budget_min,
+            budget_max=c.budget_max,
+            status="OPEN",
+            last_message_at=c.last_message_at,
+            created_at=c.created_at,
+        ),
+    )
+
+    fake_db = MagicMock()
+    fake_db.get.return_value = conv
+    fake_db.execute.return_value.scalars.return_value.all.return_value = []
+    next_id = {"val": 200}
+
+    def fake_flush():
+        for call in fake_db.add.call_args_list:
+            obj = call.args[0]
+            if getattr(obj, "id", None) is None:
+                next_id["val"] += 1
+                obj.id = next_id["val"]
+            if getattr(obj, "created_at", None) is None and hasattr(obj, "created_at"):
+                obj.created_at = datetime.now(UTC)
+
+    fake_db.flush.side_effect = fake_flush
+
+    def fake_refresh(obj):
+        if getattr(obj, "id", None) is None:
+            obj.id = 1
+        if getattr(obj, "created_at", None) is None and hasattr(obj, "created_at"):
+            obj.created_at = datetime.now(UTC)
+        if getattr(obj, "status", None) is None and hasattr(obj, "status"):
+            obj.status = "OPEN"
+
+    fake_db.refresh.side_effect = fake_refresh
+
+    app.dependency_overrides[get_db] = lambda: fake_db
+    try:
+        # 1. Tạo hội thoại mới không truyền guest_session_id -> server sinh và trả cookie
+        client_owner = TestClient(app)
+        create_res = client_owner.post("/api/v1/chat/conversations", json={})
+        assert create_res.status_code == 201
+        assert "veloyellow_guest_session" in create_res.cookies
+        assert len(create_res.json()["guest_session_id"]) == 64
+
+        # 2. Khách gửi tin nhắn vào hội thoại của mình chỉ bằng cookie (không cần body guest_session_id)
+        client_cookie_owner = TestClient(app, cookies={"veloyellow_guest_session": guest_a})
+        ok_res = client_cookie_owner.post(
+            "/api/v1/chat/conversations/1/messages",
+            json={"message_text": "Chính sách bảo hành"},
+        )
+        assert ok_res.status_code == 200
+        assert ok_res.json()["user_message"]["message_text"] == "Chính sách bảo hành"
+
+        # 3. Khách khác (cookie đổi/mất) gửi vào hội thoại id=1 vẫn bị chặn 403
+        client_other = TestClient(app, cookies={"veloyellow_guest_session": guest_b})
+        denied_other = client_other.post(
+            "/api/v1/chat/conversations/1/messages",
+            json={"message_text": "Xin chào"},
+        )
+        assert denied_other.status_code == 403
+
+        # 4. Khách không có cookie lẫn guest_session_id gửi vào hội thoại id=1 vẫn bị chặn 403
+        client_anon = TestClient(app)
+        denied_anon = client_anon.post(
+            "/api/v1/chat/conversations/1/messages",
+            json={"message_text": "Xin chào"},
+        )
+        assert denied_anon.status_code == 403
+
+        # 5. Đóng hội thoại với guest session cũ không khớp trả 403 để frontend tạo hội thoại mới
+        close_denied = client_other.post(
+            "/api/v1/chat/conversations/1/close",
+            json={},
+        )
+        assert close_denied.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_faq_fallback_strips_raw_chunk_labels_and_duplicate_title():
+    raw_chunk = chat_service.RetrievedChunk(
+        source_type="FAQ",
+        title="Chính sách bảo hành xe đạp VeloYellow",
+        content=(
+            "Chính sách bảo hành xe đạp VeloYellow\n"
+            "Từ khóa: bảo hành, bảo dưỡng, sửa chữa\n"
+            "Nội dung: VeloYellow bảo hành khung sườn từ 18 đến 24 tháng."
+        ),
+    )
+    ans = chat_service._build_fallback_answer(
+        user_text="Chính sách bảo hành",
+        height_cm=None,
+        budget_min=None,
+        budget_max=None,
+        need=None,
+        variants=[],
+        chunks=[raw_chunk],
+    )
+    assert ans.startswith("Chính sách bảo hành xe đạp VeloYellow:\n")
+    assert ans.count("Chính sách bảo hành xe đạp VeloYellow") == 1
+    assert "Từ khóa:" not in ans
+    assert "Nội dung:" not in ans
+    assert "18 đến 24 tháng" in ans
+
+
+def test_send_message_uses_llm_when_configured_for_faq(monkeypatch):
+    class FakeLLM:
+        def generate_answer(self, *, system_instruction: str, user_prompt: str) -> str:
+            assert "18 đến 24 tháng" in user_prompt
+            return "VeloYellow bảo hành khung sườn từ 18 đến 24 tháng tùy dòng xe và miễn phí căn chỉnh 6 tháng đầu."
+
+    guest_id = generate_guest_session_id()
+    conv = ChatConversation(
+        id=11,
+        guest_session_id=guest_id,
+        status="OPEN",
+        created_at=datetime.now(UTC),
+    )
+    faq_chunk = chat_service.RetrievedChunk(
+        source_type="FAQ",
+        title="Chính sách bảo hành xe đạp VeloYellow",
+        content="VeloYellow bảo hành khung sườn từ 18 đến 24 tháng.",
+    )
+    monkeypatch.setattr(
+        "app.services.chat_service.retrieve_knowledge_chunks",
+        lambda db, **kwargs: ([faq_chunk], True),
+    )
+    monkeypatch.setattr(
+        "app.services.chat_service.build_conversation_summary",
+        lambda db, c: chat_service.ConversationSummaryOut(
+            id=c.id,
+            guest_session_id=c.guest_session_id,
+            user_id=c.user_id,
+            title="Chính sách bảo hành",
+            subtitle=None,
+            rider_height_cm=c.rider_height_cm,
+            budget_min=c.budget_min,
+            budget_max=c.budget_max,
+            status="OPEN",
+            last_message_at=c.last_message_at,
+            created_at=c.created_at,
+        ),
+    )
+
+    fake_db = MagicMock()
+    fake_db.get.return_value = conv
+    fake_db.execute.return_value.scalars.return_value.all.return_value = []
+    next_id = {"val": 300}
+
+    def fake_flush():
+        for call in fake_db.add.call_args_list:
+            obj = call.args[0]
+            if getattr(obj, "id", None) is None:
+                next_id["val"] += 1
+                obj.id = next_id["val"]
+            if getattr(obj, "created_at", None) is None and hasattr(obj, "created_at"):
+                obj.created_at = datetime.now(UTC)
+
+    fake_db.flush.side_effect = fake_flush
+
+    res = send_message(
+        fake_db,
+        11,
+        message_text="Chính sách bảo hành",
+        guest_session_id=guest_id,
+        embedder=FakeEmbedder(),
+        llm=FakeLLM(),
+    )
+    assert res.mode == "rag_llm"
+    assert "Từ khóa:" not in res.bot_message.message_text
+    assert "18 đến 24 tháng" in res.bot_message.message_text
+

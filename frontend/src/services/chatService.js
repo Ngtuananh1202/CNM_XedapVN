@@ -19,6 +19,14 @@ export function setStoredGuestSessionId(guestSessionId) {
   }
 }
 
+export function clearStoredGuestSessionId() {
+  try {
+    localStorage.removeItem(GUEST_SESSION_KEY);
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+}
+
 export async function createConversation(guestSessionId = getStoredGuestSessionId()) {
   const payload = guestSessionId ? { guest_session_id: guestSessionId } : {};
   const { data } = await api.post('/chat/conversations', payload);
@@ -51,10 +59,17 @@ export async function sendMessage(
   messageText,
   guestSessionId = getStoredGuestSessionId(),
 ) {
-  const { data } = await api.post(`/chat/conversations/${conversationId}/messages`, {
-    message_text: messageText,
-    guest_session_id: guestSessionId,
-  });
+  const payload = { message_text: messageText };
+  if (guestSessionId) {
+    payload.guest_session_id = guestSessionId;
+  }
+  const { data } = await api.post(
+    `/chat/conversations/${conversationId}/messages`,
+    payload,
+  );
+  if (data?.conversation?.guest_session_id) {
+    setStoredGuestSessionId(data.conversation.guest_session_id);
+  }
   return data;
 }
 

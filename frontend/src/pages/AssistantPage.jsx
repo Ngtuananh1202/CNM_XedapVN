@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import ChatPanel from '../components/chat/ChatPanel';
 import QuickSuggestionChips from '../components/chat/QuickSuggestionChips';
 import {
+  clearStoredGuestSessionId,
   closeConversation,
   createConversation,
   getConversationMessages,
@@ -26,16 +27,30 @@ export default function AssistantPage() {
     setErrorMessage(null);
     try {
       const guestId = getStoredGuestSessionId();
-      let list = guestId ? await listConversations(guestId) : [];
+      let list = await listConversations(guestId);
       if (list.length === 0) {
         const created = await createConversation(guestId);
         list = [created];
       }
-      setConversations(list);
       const target = list.find((c) => c.status === 'OPEN') || list[0];
-      setActiveConvId(target.id);
-      const detail = await getConversationMessages(target.id);
-      setMessages(detail.messages || []);
+      try {
+        const detail = await getConversationMessages(target.id);
+        setConversations(list);
+        setActiveConvId(target.id);
+        setMessages(detail.messages || []);
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status !== 403 && status !== 404) {
+          throw err;
+        }
+        if (status === 403) {
+          clearStoredGuestSessionId();
+        }
+        const created = await createConversation(status === 403 ? null : guestId);
+        setConversations([created]);
+        setActiveConvId(created.id);
+        setMessages([]);
+      }
     } catch {
       setErrorMessage('Không thể tải lịch sử tư vấn. Vui lòng thử lại.');
     } finally {
@@ -76,11 +91,23 @@ export default function AssistantPage() {
   const handleRefreshActive = async () => {
     setErrorMessage(null);
     try {
+      let guestForNew = getStoredGuestSessionId();
       if (activeConvId) {
-        await closeConversation(activeConvId);
+        try {
+          await closeConversation(activeConvId);
+        } catch (err) {
+          const status = err?.response?.status;
+          if (status !== 403 && status !== 404 && status !== 400) {
+            throw err;
+          }
+          if (status === 403) {
+            clearStoredGuestSessionId();
+            guestForNew = null;
+          }
+        }
       }
-      const created = await createConversation();
-      const updatedList = await listConversations();
+      const created = await createConversation(guestForNew);
+      const updatedList = await listConversations(created.guest_session_id);
       setConversations(updatedList.length > 0 ? updatedList : [created]);
       setActiveConvId(created.id);
       setMessages([]);
@@ -100,12 +127,29 @@ export default function AssistantPage() {
         targetId = created.id;
         setActiveConvId(created.id);
       }
-      const res = await sendMessage(targetId, text);
-      setMessages((prev) => [...prev, res.user_message, res.bot_message]);
-      setConversations((prev) => {
-        const others = prev.filter((c) => c.id !== res.conversation.id);
-        return [res.conversation, ...others];
-      });
+      try {
+        const res = await sendMessage(targetId, text);
+        setMessages((prev) => [...prev, res.user_message, res.bot_message]);
+        setConversations((prev) => {
+          const others = prev.filter((c) => c.id !== res.conversation.id);
+          return [res.conversation, ...others];
+        });
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status === 403 || status === 404 || status === 400) {
+          const fallbackGuest = status === 403 ? null : getStoredGuestSessionId();
+          const created = await createConversation(fallbackGuest);
+          setActiveConvId(created.id);
+          const res = await sendMessage(created.id, text, created.guest_session_id);
+          setMessages([res.user_message, res.bot_message]);
+          setConversations((prev) => {
+            const others = prev.filter((c) => c.id !== res.conversation.id);
+            return [res.conversation, ...others];
+          });
+          return;
+        }
+        throw err;
+      }
     } catch {
       setLastFailedText(text);
       setErrorMessage('Gửi tin nhắn thất bại. Kiểm tra kết nối API và thử lại.');

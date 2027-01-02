@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -328,14 +328,23 @@ def create_conversation(
 def list_conversations(
     db: Session, *, user_id: int | None = None, guest_session_id: str | None = None
 ) -> list[ConversationSummaryOut]:
-    if user_id is None and guest_session_id is None:
+    cleaned_guest = (
+        validate_guest_session_id(guest_session_id) if guest_session_id else None
+    )
+    if user_id is None and cleaned_guest is None:
         return []
     stmt = select(ChatConversation)
-    if user_id is not None:
+    if user_id is not None and cleaned_guest is not None:
+        stmt = stmt.where(
+            or_(
+                ChatConversation.user_id == user_id,
+                ChatConversation.guest_session_id == cleaned_guest,
+            )
+        )
+    elif user_id is not None:
         stmt = stmt.where(ChatConversation.user_id == user_id)
     else:
-        cleaned = validate_guest_session_id(guest_session_id)
-        stmt = stmt.where(ChatConversation.guest_session_id == cleaned)
+        stmt = stmt.where(ChatConversation.guest_session_id == cleaned_guest)
 
     stmt = stmt.order_by(
         ChatConversation.last_message_at.desc().nulls_last(),
@@ -585,6 +594,24 @@ def retrieve_knowledge_chunks(
     return fallback_chunks, False
 
 
+def _clean_chunk_text_for_fallback(title: str, content: str) -> str:
+    """Làm sạch nội dung chunk FAQ/chính sách ở chế độ suy giảm: bỏ lặp tiêu đề, Từ khóa:, Nội dung:."""
+    normalized_title = (title or "").strip().lower()
+    cleaned_lines: list[str] = []
+    for raw_line in (content or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if normalized_title and line.lower() == normalized_title:
+            continue
+        if re.match(r"^từ\s*khóa\s*:", line, flags=re.IGNORECASE):
+            continue
+        line = re.sub(r"^nội\s*dung\s*:\s*", "", line, flags=re.IGNORECASE).strip()
+        if line:
+            cleaned_lines.append(line)
+    return "\n".join(cleaned_lines).strip()
+
+
 def _build_fallback_answer(
     *,
     user_text: str,
@@ -597,7 +624,10 @@ def _build_fallback_answer(
 ) -> str:
     if is_policy_or_faq_intent(user_text) and chunks:
         top = chunks[0]
-        return f"{top.title}:\n{top.content}"
+        body = _clean_chunk_text_for_fallback(top.title, top.content)
+        if top.title and body:
+            return f"{top.title}:\n{body}"
+        return body or top.title
 
     if need != "phụ tùng" and not is_policy_or_faq_intent(user_text):
         missing: list[str] = []
@@ -621,7 +651,9 @@ def _build_fallback_answer(
         return "\n".join(lines)
 
     if chunks:
-        return chunks[0].content
+        top = chunks[0]
+        body = _clean_chunk_text_for_fallback(top.title, top.content)
+        return f"{top.title}:\n{body}" if (top.title and body) else (body or top.content)
 
     return (
         "Hiện tại mình chưa tìm thấy sản phẩm hoặc thông tin phù hợp trong dữ liệu cửa hàng. "

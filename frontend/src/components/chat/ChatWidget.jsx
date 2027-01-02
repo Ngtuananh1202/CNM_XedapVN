@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  clearStoredGuestSessionId,
   closeConversation,
   createConversation,
   getConversationMessages,
@@ -25,17 +26,25 @@ export default function ChatWidget() {
     setErrorMessage(null);
     try {
       const guestId = getStoredGuestSessionId();
-      if (guestId) {
-        const list = await listConversations(guestId);
-        const openConv = list.find((c) => c.status === 'OPEN');
-        if (openConv) {
+      const list = await listConversations(guestId);
+      const openConv = list.find((c) => c.status === 'OPEN');
+      if (openConv) {
+        try {
           const detail = await getConversationMessages(openConv.id, guestId);
           setConversationId(openConv.id);
           setMessages(detail.messages || []);
           return;
+        } catch (err) {
+          const status = err?.response?.status;
+          if (status !== 403 && status !== 404) {
+            throw err;
+          }
+          if (status === 403) {
+            clearStoredGuestSessionId();
+          }
         }
       }
-      const created = await createConversation(guestId);
+      const created = await createConversation(getStoredGuestSessionId());
       setConversationId(created.id);
       setMessages([]);
     } catch {
@@ -54,10 +63,22 @@ export default function ChatWidget() {
   const handleRefresh = async () => {
     setErrorMessage(null);
     try {
+      let guestForNew = getStoredGuestSessionId();
       if (conversationId) {
-        await closeConversation(conversationId);
+        try {
+          await closeConversation(conversationId);
+        } catch (err) {
+          const status = err?.response?.status;
+          if (status !== 403 && status !== 404 && status !== 400) {
+            throw err;
+          }
+          if (status === 403) {
+            clearStoredGuestSessionId();
+            guestForNew = null;
+          }
+        }
       }
-      const created = await createConversation();
+      const created = await createConversation(guestForNew);
       setConversationId(created.id);
       setMessages([]);
     } catch {
@@ -76,8 +97,22 @@ export default function ChatWidget() {
         targetConvId = created.id;
         setConversationId(created.id);
       }
-      const res = await sendMessage(targetConvId, text);
-      setMessages((prev) => [...prev, res.user_message, res.bot_message]);
+      try {
+        const res = await sendMessage(targetConvId, text);
+        setMessages((prev) => [...prev, res.user_message, res.bot_message]);
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status === 403 || status === 404 || status === 400) {
+          // Hội thoại cũ hết hạn/đóng hoặc cookie guest không khớp: tự tạo hội thoại mới và gửi lại
+          const fallbackGuest = status === 403 ? null : getStoredGuestSessionId();
+          const created = await createConversation(fallbackGuest);
+          setConversationId(created.id);
+          const res = await sendMessage(created.id, text, created.guest_session_id);
+          setMessages([res.user_message, res.bot_message]);
+          return;
+        }
+        throw err;
+      }
     } catch {
       setLastFailedText(text);
       setErrorMessage('Gửi tin nhắn thất bại. Kiểm tra kết nối API và thử lại.');
