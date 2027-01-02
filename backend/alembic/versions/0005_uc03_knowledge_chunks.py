@@ -1,6 +1,6 @@
 """UC-03 knowledge_chunks pgvector
 
-Revision ID: 0005_uc03_knowledge_chunks_pgvector
+Revision ID: 0005_uc03_knowledge_chunks
 Revises: 0004_uc07_password_reset_otps
 """
 
@@ -9,7 +9,7 @@ from alembic import op
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 
-revision = "0005_uc03_knowledge_chunks_pgvector"
+revision = "0005_uc03_knowledge_chunks"
 down_revision = "0004_uc07_password_reset_otps"
 branch_labels = None
 depends_on = None
