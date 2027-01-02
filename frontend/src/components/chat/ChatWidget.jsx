@@ -103,7 +103,6 @@ export default function ChatWidget() {
       } catch (err) {
         const status = err?.response?.status;
         if (status === 403 || status === 404 || status === 400) {
-          // Hội thoại cũ hết hạn/đóng hoặc cookie guest không khớp: tự tạo hội thoại mới và gửi lại
           const fallbackGuest = status === 403 ? null : getStoredGuestSessionId();
           const created = await createConversation(fallbackGuest);
           setConversationId(created.id);
@@ -138,62 +137,70 @@ export default function ChatWidget() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50">
-      {isOpen ? (
-        <div className="flex h-[540px] w-[370px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl">
-          <header className="flex items-center justify-between bg-[#0A843C] px-4 py-3 text-white">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-xl">smart_toy</span>
-              <div>
-                <h2 className="text-sm font-bold leading-tight">Trợ lý AI VeloYellow</h2>
-                <Link
-                  to="/assistant"
-                  className="text-[11px] text-green-100 underline hover:text-white"
-                >
-                  Mở trang tư vấn đầy đủ
-                </Link>
-              </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleRefresh}
-                title="Làm mới cuộc trò chuyện"
-                className="rounded-lg p-1.5 text-green-100 transition hover:bg-white/15 hover:text-white"
-              >
-                <span className="material-symbols-outlined text-lg">refresh</span>
-              </button>
-              <button
-                type="button"
+    <div className="pointer-events-none fixed bottom-3 left-3 right-3 z-50 flex flex-col items-end sm:bottom-5 sm:left-auto sm:right-5">
+      <div
+        aria-hidden={!isOpen}
+        className={`flex h-[min(560px,calc(100vh-5.5rem))] w-full origin-bottom-right flex-col overflow-hidden rounded-2xl border border-outline bg-surface shadow-2xl transition-all duration-200 ease-out sm:w-[380px] ${
+          isOpen
+            ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+            : 'pointer-events-none invisible translate-y-3 scale-95 opacity-0'
+        }`}
+      >
+        <header className="flex items-center justify-between rounded-t-2xl bg-primary px-4 py-3 text-on-primary">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="material-symbols-outlined shrink-0 text-xl">smart_toy</span>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold leading-tight">Trợ lý AI VeloYellow</h2>
+              <Link
+                to="/assistant"
                 onClick={() => setIsOpen(false)}
-                title="Thu gọn"
-                className="rounded-lg p-1.5 text-green-100 transition hover:bg-white/15 hover:text-white"
+                className="text-[11px] text-on-primary/85 underline transition hover:text-on-primary"
               >
-                <span className="material-symbols-outlined text-lg">close</span>
-              </button>
+                Mở trang tư vấn đầy đủ
+              </Link>
             </div>
-          </header>
-
-          <div className="min-h-0 flex-1">
-            <ChatPanel
-              messages={messages}
-              isLoadingHistory={isLoadingHistory}
-              isSending={isSending}
-              errorMessage={errorMessage}
-              onRetry={handleRetry}
-              onSendMessage={handleSend}
-              onProductClick={handleProductClick}
-              variant="widget"
-              showInlineChips
-            />
           </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={handleRefresh}
+              title="Làm mới cuộc trò chuyện"
+              className="rounded-full p-1.5 text-on-primary/85 transition hover:bg-on-primary/15 hover:text-on-primary"
+            >
+              <span className="material-symbols-outlined text-lg">refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              title="Thu gọn"
+              className="rounded-full p-1.5 text-on-primary/85 transition hover:bg-on-primary/15 hover:text-on-primary"
+            >
+              <span className="material-symbols-outlined text-lg">close</span>
+            </button>
+          </div>
+        </header>
+
+        <div className="min-h-0 flex-1">
+          <ChatPanel
+            messages={messages}
+            isLoadingHistory={isLoadingHistory}
+            isSending={isSending}
+            errorMessage={errorMessage}
+            onRetry={handleRetry}
+            onSendMessage={handleSend}
+            onProductClick={handleProductClick}
+            variant="widget"
+            showInlineChips
+          />
         </div>
-      ) : (
+      </div>
+
+      {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Mở Trợ lý AI VeloYellow"
-          className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0A843C] text-white shadow-lg transition hover:scale-105 hover:bg-[#086c31]"
+          className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-xl transition duration-200 hover:scale-105 hover:bg-primary-hover active:scale-95"
         >
           <span className="material-symbols-outlined text-2xl">smart_toy</span>
         </button>
@@ -201,4 +208,3 @@ export default function ChatWidget() {
     </div>
   );
 }
-

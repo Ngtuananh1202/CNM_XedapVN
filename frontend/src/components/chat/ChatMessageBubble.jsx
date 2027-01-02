@@ -20,13 +20,11 @@ function renderInlineMarkdown(text) {
 
     const closeIdx = source.indexOf('**', openIdx + 2);
     if (closeIdx === -1) {
-      // Dấu ** lẻ không đóng cặp: giữ nguyên văn bản gốc
       nodes.push(source.slice(cursor));
       break;
     }
 
     if (closeIdx === openIdx + 2) {
-      // Trường hợp **** rỗng: giữ nguyên ký tự gốc và đi tiếp
       nodes.push(source.slice(cursor, closeIdx + 2));
       cursor = closeIdx + 2;
       continue;
@@ -37,7 +35,7 @@ function renderInlineMarkdown(text) {
     }
 
     nodes.push(
-      <strong key={`b-${keyIndex++}`} className="font-semibold text-gray-900">
+      <strong key={`b-${keyIndex++}`} className="font-semibold text-on-surface">
         {source.slice(openIdx + 2, closeIdx)}
       </strong>,
     );
@@ -93,20 +91,22 @@ function renderBotMarkdown(text) {
   }
 
   return (
-    <div className="space-y-2 leading-relaxed">
+    <div className="space-y-2 leading-relaxed break-words">
       {blocks.map((block, blockIdx) => {
         if (block.type === 'list') {
           return (
             <ul key={`ul-${blockIdx}`} className="list-disc space-y-1 pl-5">
               {block.items.map((item, itemIdx) => (
-                <li key={`li-${blockIdx}-${itemIdx}`}>{renderInlineMarkdown(item)}</li>
+                <li key={`li-${blockIdx}-${itemIdx}`} className="break-words">
+                  {renderInlineMarkdown(item)}
+                </li>
               ))}
             </ul>
           );
         }
 
         return (
-          <p key={`p-${blockIdx}`}>
+          <p key={`p-${blockIdx}`} className="break-words">
             {block.lines.map((line, lineIdx) => (
               <Fragment key={`l-${blockIdx}-${lineIdx}`}>
                 {lineIdx > 0 && <br />}
@@ -126,8 +126,10 @@ export default function ChatMessageBubble({ message, variant = 'widget', onProdu
   if (isUser) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[#DCFCE7] px-3.5 py-2.5 text-sm text-gray-900 shadow-sm">
-          <p className="whitespace-pre-line leading-relaxed">{message.message_text}</p>
+        <div className="max-w-[82%] min-w-0 rounded-2xl rounded-br-sm bg-success-container px-3.5 py-2.5 text-sm text-on-success-container shadow-sm">
+          <p className="whitespace-pre-line break-words leading-relaxed">
+            {message.message_text}
+          </p>
         </div>
       </div>
     );
@@ -135,8 +137,8 @@ export default function ChatMessageBubble({ message, variant = 'widget', onProdu
 
   return (
     <div className="flex justify-start">
-      <div className="max-w-[88%] space-y-2.5 rounded-2xl rounded-bl-sm border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#0A843C]">
+      <div className="max-w-[88%] min-w-0 space-y-2.5 rounded-2xl rounded-bl-sm border border-outline bg-surface px-3.5 py-2.5 text-sm text-on-surface shadow-sm">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
           <span className="material-symbols-outlined text-sm">smart_toy</span>
           <span>Trợ lý AI</span>
         </div>

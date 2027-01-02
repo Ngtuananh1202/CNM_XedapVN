@@ -17,7 +17,7 @@ export default function QuickSuggestionChips({
           type="button"
           disabled={disabled}
           onClick={() => onSelect(text)}
-          className="rounded-full border border-[#0A843C]/30 bg-[#F0FDF4] px-3 py-1.5 text-xs font-medium text-[#0A843C] transition hover:bg-[#DCFCE7] disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-full border border-primary/30 bg-surface px-3 py-1.5 text-xs font-medium text-primary transition hover:border-primary/60 hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-50"
         >
           {text}
         </button>
@@ -25,4 +25,3 @@ export default function QuickSuggestionChips({
     </div>
   );
 }
-

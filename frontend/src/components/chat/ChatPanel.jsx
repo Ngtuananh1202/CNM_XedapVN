@@ -29,16 +29,16 @@ export default function ChatPanel({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-gray-50">
-      <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+    <div className="flex h-full min-h-0 flex-col bg-surface-container-high">
+      <div className="flex-1 space-y-3.5 overflow-y-auto overflow-x-hidden p-3.5 [scrollbar-width:thin]">
         {isLoadingHistory ? (
-          <div className="flex h-full items-center justify-center text-sm text-gray-500">
+          <div className="flex h-full items-center justify-center text-sm text-on-surface-variant">
             Đang tải lịch sử hội thoại...
           </div>
         ) : messages.length === 0 ? (
           <div className="space-y-3">
-            <div className="rounded-2xl rounded-bl-sm border border-gray-200 bg-white p-3.5 text-sm text-gray-800 shadow-sm">
-              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#0A843C]">
+            <div className="rounded-2xl rounded-bl-sm border border-outline bg-surface p-3.5 text-sm text-on-surface shadow-sm">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-primary">
                 <span className="material-symbols-outlined text-sm">smart_toy</span>
                 <span>Trợ lý AI</span>
               </div>
@@ -63,21 +63,26 @@ export default function ChatPanel({
         )}
 
         {isSending && (
-          <div className="flex justify-start">
-            <div className="rounded-2xl border border-gray-200 bg-white px-3.5 py-2 text-xs text-gray-500 shadow-sm">
-              Trợ lý AI đang tìm xe và soạn câu trả lời...
+          <div className="flex justify-start" aria-live="polite">
+            <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-outline bg-surface px-3.5 py-2.5 text-xs text-on-surface-variant shadow-sm">
+              <span className="flex items-center gap-1">
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:0ms]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:150ms]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:300ms]" />
+              </span>
+              <span>Đang soạn câu trả lời...</span>
             </div>
           </div>
         )}
 
         {errorMessage && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-error/30 bg-error-container px-3 py-2 text-xs text-on-error-container">
             <span>{errorMessage}</span>
             {onRetry && (
               <button
                 type="button"
                 onClick={onRetry}
-                className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1 font-semibold text-white hover:bg-red-700"
+                className="shrink-0 rounded-full bg-error px-3 py-1 font-semibold text-on-primary transition hover:opacity-90"
               >
                 Thử lại
               </button>
@@ -89,14 +94,14 @@ export default function ChatPanel({
       </div>
 
       {messages.length > 0 && showInlineChips && (
-        <div className="border-t border-gray-200 bg-white px-3 py-2">
+        <div className="border-t border-outline bg-surface px-3 py-2">
           <QuickSuggestionChips onSelect={onSendMessage} disabled={isSending} />
         </div>
       )}
 
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-gray-200 bg-white p-3"
+        className="flex items-center gap-2 border-t border-outline bg-surface p-3"
       >
         <input
           type="text"
@@ -104,13 +109,15 @@ export default function ChatPanel({
           onChange={(e) => setInput(e.target.value)}
           disabled={isSending}
           placeholder="Nhập chiều cao, ngân sách hoặc tên xe..."
-          className="flex-1 rounded-xl border border-gray-300 bg-gray-50 px-3.5 py-2 text-sm text-gray-900 outline-none transition focus:border-[#0A843C] focus:bg-white"
+          className="min-w-0 flex-1 rounded-full border border-outline-strong bg-surface-container-high px-4 py-2 text-sm text-on-surface outline-none transition focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/15"
         />
         <button
           type="submit"
           disabled={isSending || !input.trim()}
           aria-label="Gửi tin nhắn"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A843C] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#086c31] disabled:cursor-not-allowed disabled:opacity-50"
+          className={`inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-on-primary transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 ${
+            variant === 'full' ? 'gap-1.5 px-4 py-2' : 'h-9 w-9'
+          }`}
         >
           <span className="material-symbols-outlined text-lg">send</span>
           {variant === 'full' && <span>Gửi</span>}
@@ -119,4 +126,3 @@ export default function ChatPanel({
     </div>
   );
 }
-
