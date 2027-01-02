@@ -6,6 +6,8 @@ psycopg[binary]
 pydantic-settings
 python-dotenv
 PyYAML>=6.0.2
+email-validator
+PyJWT>=2.10,<3
 pgvector>=0.3.6
 google-genai>=1.0.0
 pytest>=8.0.0
