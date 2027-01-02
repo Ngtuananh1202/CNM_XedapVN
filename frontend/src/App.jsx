@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import ChatWidget from './components/chat/ChatWidget';
+import AssistantPage from './pages/AssistantPage';
 import api from './services/api';
 
-function App() {
+function HomePage() {
   const [health, setHealth] = useState({ state: 'loading', data: null, error: null });
 
   useEffect(() => {
@@ -20,12 +23,12 @@ function App() {
           </span>
           <div>
             <h1 className="font-headline text-xl font-bold text-on-surface">VeloYellow</h1>
-            <p className="text-sm text-on-surface-variant">React + Vite + FastAPI + MySQL 8.0</p>
+            <p className="text-sm text-on-surface-variant">React + Vite + FastAPI + PostgreSQL</p>
           </div>
         </div>
 
         <div className="p-4 rounded-lg border border-outline bg-surface-container-high text-sm">
-          {health.state === 'loading' && <p>Đang kiểm tra kết nối Backend & MySQL...</p>}
+          {health.state === 'loading' && <p>Đang kiểm tra kết nối Backend & PostgreSQL...</p>}
           {health.state === 'ok' && (
             <p className="text-on-success-container font-semibold">
               Kết nối thành công — API: {health.data.status} | DB: {health.data.database}
@@ -35,8 +38,28 @@ function App() {
             <p className="text-error font-semibold">Lỗi kết nối: {health.error}</p>
           )}
         </div>
+
+        <Link
+          to="/assistant"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0A843C] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#086c31]"
+        >
+          <span className="material-symbols-outlined text-lg">smart_toy</span>
+          <span>Mở Trợ lý tư vấn AI (UC-03)</span>
+        </Link>
       </div>
     </main>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/assistant" element={<AssistantPage />} />
+      </Routes>
+      <ChatWidget />
+    </BrowserRouter>
   );
 }
 

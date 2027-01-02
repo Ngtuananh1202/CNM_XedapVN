@@ -12,6 +12,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import settings
 from app.core.database import Base
+import app.models  # noqa: F401 - Đăng ký đầy đủ ORM models vào Base.metadata cho autogenerate
 
 config = context.config
 

@@ -10,6 +10,14 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     CORS_ORIGINS: str = "http://localhost:5173"
 
+    # Cấu hình RAG / Embedding / LLM (mặc định Gemini; thiếu GEMINI_API_KEY sẽ chạy chế độ suy giảm)
+    GEMINI_API_KEY: str = ""
+    EMBEDDING_MODEL: str = "gemini-embedding-001"
+    EMBEDDING_DIM: int = 768
+    LLM_MODEL: str = "gemini-2.5-flash"
+    RAG_TOP_K: int = 5
+    AI_TIMEOUT_SECONDS: int = 20
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",

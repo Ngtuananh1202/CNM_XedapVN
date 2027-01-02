@@ -5,6 +5,7 @@ from app.models.chat_faq import ChatFaq
 from app.models.chat_message import ChatMessage
 from app.models.chat_message_product import ChatMessageProduct
 from app.models.email_log import EmailLog
+from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.order_status_log import OrderStatusLog
@@ -42,4 +43,5 @@ __all__ = [
     "ChatMessage",
     "ChatMessageProduct",
     "ChatFaq",
+    "KnowledgeChunk",
 ]
